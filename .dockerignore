@@ -1,0 +1,12 @@
+**/node_modules
+**/bin
+**/obj
+**/dist
+**/data
+api/HomeScorecard.Api.Tests
+.git
+.github
+docs
+*.md
+.DS_Store
+.vscode

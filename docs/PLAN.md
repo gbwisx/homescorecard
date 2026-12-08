@@ -137,11 +137,12 @@ Top to bottom:
    container.
 2. **Address, type, and other details:** `date`, `itineraryNote` (if any),
    and the time and distance to the next stop. Read-only. The address links to
-   Apple Maps (`https://maps.apple.com/?q=<address>`).
+   Apple Maps (`https://maps.apple.com/?q=<address>, Minnesota`; the suffix
+   keeps names like "Target" from resolving to a store outside the state).
 3. **Rating:** five separate buttons in a row or stack: Very Negative,
-   Negative, OK, Positive, Very Positive. Exactly one can be selected.
-   Tapping another replaces the selection. The selected one is clearly
-   highlighted.
+   Negative, OK, Positive, Very Positive. At most one can be selected.
+   Tapping another replaces the selection; tapping the selected button clears
+   it. The selected one is clearly highlighted.
 4. **Criteria:** one button per criterion for the stop's type. Zero to many
    can be selected.
    - Tapping an unselected criterion expands a **Plus / Minus** choice for it.
@@ -168,8 +169,8 @@ message (e.g. "Break Time - we're stopping to eat"). Next marks the stop done
 - The first rating tap sets the stop as rated (`hasBeenRated`) and shows the
   checkmark. Criteria and notes can be edited without a rating, but the stop
   is not "done" until a rating is chosen.
-- Rating can be changed at any time, but it can never be cleared back to null
-  in v1.
+- Clearing a rating marks the stop unrated again without removing criteria or
+  notes.
 - Show a subtle "Saved" / "Saving..." / "Couldn't save, retrying" indicator.
   On failure keep the edits in memory and retry; never silently drop them.
 
@@ -208,7 +209,7 @@ carry the access key (see [Access Control](#access-control)).
 `PATCH` validation (return 400 on failure):
 
 - Restaurant stops cannot be rated, tagged, or annotated.
-- `rating`, if present, must be one of the five rating values.
+- `rating`, if present, must be null or one of the five rating values.
 - Each criterion's `name` must be in the list for that stop's type, `sentiment`
   must be `plus` or `minus`, and names must not repeat.
 - `notes` is trimmed and limited to 5000 characters. Empty becomes `null`.
@@ -364,7 +365,7 @@ The webhook is only called if every earlier step succeeded.
 ## Non-Goals (v1)
 
 Real authentication or per-person ratings, editing read-only fields, adding or
-removing stops in the UI, un-rating a stop, offline mode, photo caching,
+removing stops in the UI, offline mode, photo caching,
 real-time sync, map view, summary or comparison screens.
 
 ## Milestones

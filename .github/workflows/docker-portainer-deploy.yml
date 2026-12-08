@@ -1,0 +1,134 @@
+name: Build Container and Trigger Portainer Deployment
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LOCAL_IMAGE: gbwisx-homescorecard
+
+jobs:
+  build-and-verify-container:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test API
+        run: dotnet test api/HomeScorecard.sln --configuration Release
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Type check web app
+        working-directory: web
+        run: npm run type-check
+
+      - name: Build web app
+        working-directory: web
+        run: npm run build
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -t ${LOCAL_IMAGE}:${{ github.sha }} \
+            -t ${LOCAL_IMAGE}:latest \
+            .
+
+      - name: Smoke test container
+        run: |
+          docker run -d --name homescorecard-ci -p 3302:3000 \
+            -e Access__Key=ci-smoke-test-key \
+            ${LOCAL_IMAGE}:${{ github.sha }}
+
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:3302/health > /dev/null; then
+              echo "Health check succeeded"
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3302/api/stops)
+              if [ "$code" != "401" ]; then
+                echo "Expected 401 without access key, got $code"
+                exit 1
+              fi
+              code=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Access-Key: ci-smoke-test-key' http://127.0.0.1:3302/api/stops)
+              if [ "$code" != "200" ]; then
+                echo "Expected 200 with access key, got $code"
+                exit 1
+              fi
+              exit 0
+            fi
+
+            echo "Waiting for container health endpoint... ($i/30)"
+            sleep 2
+          done
+
+          echo "Container did not become healthy in time"
+          docker logs homescorecard-ci
+          exit 1
+
+      - name: Log in to Docker Registry
+        env:
+          DOCKER_REGISTRY_URL: ${{ vars.DOCKER_REGISTRY_URL }}
+          DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+          DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+        run: |
+          if [ -z "$DOCKER_REGISTRY_URL" ] || [ -z "$DOCKER_REGISTRY_USERNAME" ] || [ -z "$DOCKER_REGISTRY_PASSWORD" ]; then
+            echo "ERROR: Docker registry credentials not configured"
+            exit 1
+          fi
+
+          echo "$DOCKER_REGISTRY_PASSWORD" | docker login -u "$DOCKER_REGISTRY_USERNAME" --password-stdin "$DOCKER_REGISTRY_URL"
+
+      - name: Tag and push Docker image to registry
+        env:
+          DOCKER_REGISTRY_URL: ${{ vars.DOCKER_REGISTRY_URL }}
+          DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
+        run: |
+          REGISTRY_IMAGE="${DOCKER_REGISTRY_URL}/${DOCKER_IMAGE_NAME}"
+
+          docker tag ${LOCAL_IMAGE}:latest "${REGISTRY_IMAGE}:latest"
+
+          docker push "${REGISTRY_IMAGE}:latest"
+
+          echo "Image pushed to ${REGISTRY_IMAGE}"
+
+      - name: Trigger Portainer Webhook
+        if: success()
+        env:
+          PORTAINER_WEBHOOK_URL: ${{ vars.PORTAINER_WEBHOOK_URL }}
+        run: |
+          if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
+            echo "PORTAINER_WEBHOOK_URL is not configured as a repository variable"
+            exit 1
+          fi
+
+          curl -X POST "$PORTAINER_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d "{\"push_type\":\"github\",\"branch\":\"main\",\"tag\":\"${{ github.sha }}\"}" \
+            --fail
+
+      - name: Logout from Docker Registry
+        if: always()
+        run: |
+          docker logout ${{ vars.DOCKER_REGISTRY_URL }} 2>/dev/null || true
+
+      - name: Cleanup test container
+        if: always()
+        run: |
+          docker rm -f homescorecard-ci >/dev/null 2>&1 || true

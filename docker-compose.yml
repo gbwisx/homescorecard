@@ -1,0 +1,35 @@
+version: "3.8"
+
+services:
+  homescorecard:
+    image: registry.gbwisx.com/gbwisx-homescorecard:latest
+    container_name: homescorecard
+
+    environment:
+      # Secret GUID used in the URL: https://home.gbwisx.com/?key=<guid>
+      Access__Key: ${ACCESS_KEY:?ACCESS_KEY must be set}
+
+    ports:
+      - "3015:3000"
+
+    volumes:
+      - homescorecard-data:/app/data
+
+    networks:
+      - proxy
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  homescorecard-data:
+
+networks:
+  proxy:
+    external: true

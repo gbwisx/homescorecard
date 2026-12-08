@@ -1,0 +1,10 @@
+node_modules/
+dist/
+bin/
+obj/
+.vs/
+.DS_Store
+*.tsbuildinfo
+
+# Local runtime copy of the data file (ratings made while developing)
+api/HomeScorecard.Api/data/
